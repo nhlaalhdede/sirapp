@@ -6,6 +6,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
@@ -473,6 +474,15 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
     );
   }
 
+  void _openCall(String peerUid, bool isVideo) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AgoraCallScreen(channelName: peerUid, isVideo: isVideo),
+      ),
+    );
+  }
+
   Future<void> _pickWallpaper() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (file != null) {
@@ -544,39 +554,35 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
               ),
             ],
           ),
-          ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.videocam)),
-                title: const Text('مكالمة فيديو عبر Agora'),
-                subtitle: const Text('غرفة: syria_room_1'),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const AgoraCallScreen(
-                      channelName: 'syria_room_1',
-                      isVideo: true,
-                    ),
-                  ),
+          _chats.isEmpty
+              ? const Center(child: Text('لا يوجد مستخدمون مسجلون للمكالمة بعد'))
+              : ListView.separated(
+                  itemCount: _chats.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, index) {
+                    final user = _chats[index];
+                    return ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.person)),
+                      title: Text(user['name']!),
+                      subtitle: const Text('بدء مكالمة صوتية أو فيديو'),
+                      trailing: Wrap(
+                        spacing: 4,
+                        children: [
+                          IconButton(
+                            tooltip: 'مكالمة صوتية',
+                            icon: const Icon(Icons.call),
+                            onPressed: () => _openCall(user['id']!, false),
+                          ),
+                          IconButton(
+                            tooltip: 'مكالمة فيديو',
+                            icon: const Icon(Icons.videocam),
+                            onPressed: () => _openCall(user['id']!, true),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-              ),
-              ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.call)),
-                title: const Text('مكالمة صوتية عبر Agora'),
-                subtitle: const Text('غرفة: syria_room_1'),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const AgoraCallScreen(
-                      channelName: 'syria_room_1',
-                      isVideo: false,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -989,8 +995,12 @@ class AgoraCallScreen extends StatefulWidget {
 class _AgoraCallScreenState extends State<AgoraCallScreen> {
   RtcEngine? _engine;
   int? _remoteUid;
+  int? _localUid;
+  String? _activeChannelName;
+  String? _callError;
   bool _joined = false;
   bool _muted = false;
+  bool _connecting = true;
 
   @override
   void initState() {
@@ -999,48 +1009,88 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
   }
 
   Future<void> _initCall() async {
-    if (agoraAppId == 'YOUR_AGORA_APP_ID') return;
-    await SoundHelper.startRingtone();
-    await [Permission.microphone, Permission.camera].request();
+    RtcEngine? engine;
+    try {
+      if (agoraAppId == 'YOUR_AGORA_APP_ID') {
+        throw StateError('مفتاح Agora App ID غير مضبوط.');
+      }
 
-    final engine = createAgoraRtcEngine();
-    await engine.initialize(
-      const RtcEngineContext(
-        appId: agoraAppId,
-        channelProfile: ChannelProfileType.channelProfileCommunication,
-      ),
-    );
+      final callable =
+          FirebaseFunctions.instance.httpsCallable('generateAgoraToken');
+      final response = await callable.call({'peerUid': widget.channelName});
+      final tokenData = Map<String, dynamic>.from(response.data as Map);
+      final token = tokenData['token'] as String;
+      final channelName = tokenData['channelName'] as String;
+      final uid = tokenData['uid'] as int;
+      if (token.isEmpty || channelName.isEmpty || uid <= 0) {
+        throw StateError('تعذر الحصول على بيانات آمنة للمكالمة.');
+      }
 
-    engine.registerEventHandler(
-      RtcEngineEventHandler(
-        onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
-          if (mounted) setState(() => _joined = true);
-        },
-        onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) async {
-          await SoundHelper.stopRingtone();
-          if (mounted) setState(() => _remoteUid = remoteUid);
-        },
-        onUserOffline: (RtcConnection connection, int remoteUid, UserOfflineReasonType reason) {
-          if (mounted) setState(() => _remoteUid = null);
-        },
-      ),
-    );
+      final requested = widget.isVideo
+          ? await [Permission.microphone, Permission.camera].request()
+          : await [Permission.microphone].request();
+      if (requested.values.any((status) => !status.isGranted)) {
+        throw StateError('يجب السماح باستخدام الميكروفون والكاميرا للمكالمة.');
+      }
+      await SoundHelper.startRingtone();
 
-    if (widget.isVideo) {
-      await engine.enableVideo();
-      await engine.startPreview();
-    } else {
-      await engine.enableAudio();
+      engine = createAgoraRtcEngine();
+      await engine.initialize(
+        const RtcEngineContext(
+          appId: agoraAppId,
+          channelProfile: ChannelProfileType.channelProfileCommunication,
+        ),
+      );
+      engine.registerEventHandler(
+        RtcEngineEventHandler(
+          onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
+            if (mounted) setState(() => _joined = true);
+          },
+          onUserJoined:
+              (RtcConnection connection, int remoteUid, int elapsed) async {
+            await SoundHelper.stopRingtone();
+            if (mounted) setState(() => _remoteUid = remoteUid);
+          },
+          onUserOffline: (RtcConnection connection, int remoteUid,
+              UserOfflineReasonType reason) {
+            if (mounted) setState(() => _remoteUid = null);
+          },
+        ),
+      );
+
+      if (widget.isVideo) {
+        await engine.enableVideo();
+        await engine.startPreview();
+      } else {
+        await engine.enableAudio();
+      }
+
+      await engine.joinChannel(
+        token: token,
+        channelId: channelName,
+        uid: uid,
+        options: const ChannelMediaOptions(),
+      );
+      if (mounted) {
+        setState(() {
+          _engine = engine;
+          _activeChannelName = channelName;
+          _localUid = uid;
+          _connecting = false;
+        });
+      }
+    } catch (error) {
+      await engine?.release();
+      await SoundHelper.stopRingtone();
+      if (mounted) {
+        setState(() {
+          _callError = error is FirebaseFunctionsException
+              ? error.message ?? error.code
+              : error.toString();
+          _connecting = false;
+        });
+      }
     }
-
-    await engine.joinChannel(
-      token: '',
-      channelId: widget.channelName,
-      uid: 0,
-      options: const ChannelMediaOptions(),
-    );
-
-    if (mounted) setState(() => _engine = engine);
   }
 
   @override
@@ -1053,43 +1103,45 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (agoraAppId == 'YOUR_AGORA_APP_ID') {
-      return Scaffold(
-        appBar: AppBar(title: const Text('مفتاح Agora مطلوب')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'ضع مفتاح Agora App ID في السطر رقم 13 داخل ملف lib/main.dart قبل بناء الـ APK.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
-    }
-
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
           Center(
-            child: widget.isVideo && _remoteUid != null && _engine != null
+            child: _callError != null
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _callError!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  )
+                : widget.isVideo && _remoteUid != null && _engine != null
                 ? AgoraVideoView(
                     controller: VideoViewController.remote(
                       rtcEngine: _engine!,
                       canvas: VideoCanvas(uid: _remoteUid),
-                      connection: RtcConnection(channelId: widget.channelName),
+                      connection: RtcConnection(
+                        channelId: _activeChannelName ?? '',
+                      ),
                     ),
                   )
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.account_circle, size: 110, color: Colors.white54),
+                      if (_connecting)
+                        const CircularProgressIndicator(color: Colors.white)
+                      else
+                        const Icon(Icons.account_circle,
+                            size: 110, color: Colors.white54),
                       const SizedBox(height: 12),
                       Text(
                         _remoteUid != null
-                            ? 'متصل في ${widget.channelName}'
-                            : 'جاري الاتصال بغرفة ${widget.channelName}...',
+                            ? 'متصل'
+                            : _connecting
+                                ? 'جاري الاتصال بالمكالمة...'
+                                : 'بانتظار الطرف الآخر...',
                         style: const TextStyle(color: Colors.white),
                       ),
                     ],
@@ -1106,7 +1158,7 @@ class _AgoraCallScreenState extends State<AgoraCallScreen> {
                 child: AgoraVideoView(
                   controller: VideoViewController(
                     rtcEngine: _engine!,
-                    canvas: const VideoCanvas(uid: 0),
+                    canvas: VideoCanvas(uid: _localUid),
                   ),
                 ),
               ),
