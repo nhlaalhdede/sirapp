@@ -1,7 +1,13 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,8 +18,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ╚══════════════════════════════════════════════════════════════════╝
 const String agoraAppId = '5c90daf6cf7d4a51aa5501fc89cdb148';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+  await FirebaseMessaging.instance.requestPermission(
+    alert: true,
+    badge: true,
+    sound: true,
+  );
   runApp(const SyriaApp());
+}
+
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
 }
 
 enum AppThemeType { gold, green, dark }
@@ -128,41 +147,198 @@ class _SyriaAppState extends State<SyriaApp> {
         textDirection: TextDirection.rtl,
         child: child!,
       ),
-      home: GoldHomeScreen(
-        theme: _theme,
-        hideOnline: _hideOnline,
-        hideBlueTicks: _hideBlueTicks,
-        antiDelete: _antiDelete,
-        autoReply: _autoReply,
-        wallpaperPath: _wallpaperPath,
-        lockedChats: _lockedChats,
-        onThemeChanged: (t) {
-          setState(() => _theme = t);
-          _save('theme', t.index);
+      home: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          }
+          if (!snapshot.hasData) {
+            return const PhoneAuthScreen();
+          }
+          return GoldHomeScreen(
+            theme: _theme,
+            hideOnline: _hideOnline,
+            hideBlueTicks: _hideBlueTicks,
+            antiDelete: _antiDelete,
+            autoReply: _autoReply,
+            wallpaperPath: _wallpaperPath,
+            lockedChats: _lockedChats,
+            onThemeChanged: (t) {
+              setState(() => _theme = t);
+              _save('theme', t.index);
+            },
+            onToggleSetting: (key, val) {
+              setState(() {
+                if (key == 'hideOnline') _hideOnline = val;
+                if (key == 'hideBlueTicks') _hideBlueTicks = val;
+                if (key == 'antiDelete') _antiDelete = val;
+                if (key == 'autoReply') _autoReply = val;
+              });
+              _save(key, val);
+            },
+            onWallpaperChanged: (path) {
+              setState(() => _wallpaperPath = path);
+              _save('wallpaperPath', path);
+            },
+            onToggleLock: (id) {
+              setState(() {
+                if (_lockedChats.contains(id)) {
+                  _lockedChats.remove(id);
+                } else {
+                  _lockedChats.add(id);
+                }
+              });
+              _save('lockedChats', _lockedChats);
+            },
+          );
         },
-        onToggleSetting: (key, val) {
-          setState(() {
-            if (key == 'hideOnline') _hideOnline = val;
-            if (key == 'hideBlueTicks') _hideBlueTicks = val;
-            if (key == 'antiDelete') _antiDelete = val;
-            if (key == 'autoReply') _autoReply = val;
-          });
-          _save(key, val);
-        },
-        onWallpaperChanged: (path) {
-          setState(() => _wallpaperPath = path);
-          _save('wallpaperPath', path);
-        },
-        onToggleLock: (id) {
-          setState(() {
-            if (_lockedChats.contains(id)) {
-              _lockedChats.remove(id);
-            } else {
-              _lockedChats.add(id);
-            }
-          });
-          _save('lockedChats', _lockedChats);
-        },
+      ),
+    );
+  }
+}
+
+class PhoneAuthScreen extends StatefulWidget {
+  const PhoneAuthScreen({super.key});
+
+  @override
+  State<PhoneAuthScreen> createState() => _PhoneAuthScreenState();
+}
+
+class _PhoneAuthScreenState extends State<PhoneAuthScreen> {
+  final _phoneController = TextEditingController();
+  final _codeController = TextEditingController();
+  String? _verificationId;
+  String? _error;
+  bool _sending = false;
+
+  Future<void> _sendCode() async {
+    final phone = _phoneController.text.trim();
+    if (phone.isEmpty) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    await FirebaseAuth.instance.verifyPhoneNumber(
+      phoneNumber: phone,
+      verificationCompleted: (credential) async {
+        await FirebaseAuth.instance.signInWithCredential(credential);
+      },
+      verificationFailed: (error) {
+        if (!mounted) return;
+        setState(() {
+          _sending = false;
+          _error = error.message;
+        });
+      },
+      codeSent: (verificationId, resendToken) {
+        if (!mounted) return;
+        setState(() {
+          _sending = false;
+          _verificationId = verificationId;
+        });
+      },
+      codeAutoRetrievalTimeout: (verificationId) {
+        if (!mounted) return;
+        setState(() => _verificationId = verificationId);
+      },
+    );
+  }
+
+  Future<void> _verifyCode() async {
+    final verificationId = _verificationId;
+    final code = _codeController.text.trim();
+    if (verificationId == null || code.isEmpty) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      final credential = PhoneAuthProvider.credential(
+        verificationId: verificationId,
+        smsCode: code,
+      );
+      final result = await FirebaseAuth.instance.signInWithCredential(credential);
+      final user = result.user;
+      if (user != null) {
+        final token = await FirebaseMessaging.instance.getToken();
+        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+          'phone': user.phoneNumber,
+          'fcmToken': token,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _phoneController.dispose();
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final codeSent = _verificationId != null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('تسجيل الدخول')),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset('assets/images/logo.png', width: 120, height: 120),
+              const SizedBox(height: 24),
+              if (!codeSent) ...[
+                const Text('أدخل رقم الهاتف بصيغة دولية، مثال: +9639xxxxxxxx'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم الهاتف',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _sending ? null : _sendCode,
+                  child: _sending
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('إرسال رمز التحقق'),
+                ),
+              ] else ...[
+                const Text('أدخل رمز التحقق المرسل عبر SMS'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _codeController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'رمز التحقق',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _sending ? null : _verifyCode,
+                  child: _sending
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('تأكيد'),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: Colors.red), textAlign: TextAlign.center),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -203,6 +379,7 @@ class GoldHomeScreen extends StatefulWidget {
 class _GoldHomeScreenState extends State<GoldHomeScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSubscription;
   bool _dnd = false;
 
   final List<Map<String, String>> _chats = [];
@@ -213,6 +390,36 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
   void initState() {
     super.initState();
     _tabs = TabController(length: 4, vsync: this);
+    final currentUser = FirebaseAuth.instance.currentUser;
+    _usersSubscription = FirebaseFirestore.instance
+        .collection('users')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _chats
+          ..clear()
+          ..addAll(snapshot.docs
+              .where((doc) => doc.id != currentUser?.uid)
+              .map((doc) {
+            final data = doc.data();
+            final phone = (data['phone'] as String?)?.trim();
+            return {
+              'id': doc.id,
+              'name': phone?.isNotEmpty == true ? phone! : 'مستخدم sirapp',
+              'last': 'ابدأ محادثة',
+              'time': '',
+            };
+          }));
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _usersSubscription?.cancel();
+    _tabs.dispose();
+    super.dispose();
   }
 
   void _openChat(String id, String name) {
@@ -431,34 +638,84 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _ctrl = TextEditingController();
   final List<Map<String, dynamic>> _msgs = [];
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _messagesSubscription;
+
+  String get _chatDocumentId {
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final ids = [currentUid, widget.chatId]..sort();
+    return ids.join('_');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _messagesSubscription = FirebaseFirestore.instance
+        .collection('chats')
+        .doc(_chatDocumentId)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _msgs
+          ..clear()
+          ..addAll(snapshot.docs.map((doc) {
+            final data = doc.data();
+            return {
+              'me': data['senderId'] == FirebaseAuth.instance.currentUser?.uid,
+              'text': data['text'] ?? '',
+              'image': data['imageUrl'],
+              'deleted': data['deleted'] ?? false,
+            };
+          }));
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _messagesSubscription?.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _send({String? imagePath}) async {
     final text = _ctrl.text.trim();
     if (text.isEmpty && imagePath == null) return;
     _ctrl.clear();
-    setState(() {
-      _msgs.add({'me': true, 'text': text, 'image': imagePath, 'deleted': false});
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return;
+    await FirebaseFirestore.instance
+        .collection('chats')
+        .doc(_chatDocumentId)
+        .collection('messages')
+        .add({
+      'senderId': currentUser.uid,
+      'text': text,
+      'imageUrl': imagePath,
+      'deleted': false,
+      'createdAt': FieldValue.serverTimestamp(),
     });
+    await FirebaseFirestore.instance.collection('chats').doc(_chatDocumentId).set({
+      'participants': [currentUser.uid, widget.chatId],
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastMessage': text.isNotEmpty ? text : 'صورة',
+    }, SetOptions(merge: true));
     await SoundHelper.playMessageSound();
-
-    if (widget.autoReply) {
-      Future.delayed(const Duration(milliseconds: 900), () async {
-        if (!mounted) return;
-        setState(() {
-          _msgs.add({
-            'me': false,
-            'text': 'تم استلام رسالتك عبر sirapp.',
-            'deleted': false,
-          });
-        });
-        await SoundHelper.playMessageSound();
-      });
-    }
   }
 
   Future<void> _pickImage() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (file != null) await _send(imagePath: file.path);
+    if (file == null) return;
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) return;
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final ref = FirebaseStorage.instance
+        .ref('chat_media/${currentUser.uid}/$timestamp.jpg');
+    await ref.putFile(File(file.path));
+    final url = await ref.getDownloadURL();
+    await _send(imagePath: url);
   }
 
   @override
@@ -548,12 +805,19 @@ class _ChatScreenState extends State<ChatScreen> {
                               padding: const EdgeInsets.only(bottom: 6),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.file(
-                                  File(m['image']),
-                                  width: 220,
-                                  height: 160,
-                                  fit: BoxFit.cover,
-                                ),
+                                child: (m['image'] as String).startsWith('http')
+                                    ? Image.network(
+                                        m['image'],
+                                        width: 220,
+                                        height: 160,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : Image.file(
+                                        File(m['image']),
+                                        width: 220,
+                                        height: 160,
+                                        fit: BoxFit.cover,
+                                      ),
                               ),
                             ),
                           if ((m['text'] as String).isNotEmpty)
@@ -663,6 +927,13 @@ class PlusSettingsPage extends StatelessWidget {
             title: const Text('الرد التلقائي'),
             value: autoReply,
             onChanged: (v) => onToggleSetting('autoReply', v),
+          ),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('تسجيل الخروج'),
+            onTap: () async {
+              await FirebaseAuth.instance.signOut();
+            },
           ),
           const Divider(),
           ListTile(

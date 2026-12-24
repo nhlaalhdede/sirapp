@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "959719514352",
+    "project_id": "gen-lang-client-0291926377",
+    "storage_bucket": "gen-lang-client-0291926377.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:959719514352:android:1a7c44d841ab334e5fe235",
+        "android_client_info": {
+          "package_name": "com.sirapp.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "959719514352-ebsa6bfmjp8euv4kv0581svatpc6sl5m.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDhMXBWm03zHWPcQq_L-B1Cs1dIMrjhiGw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "959719514352-ebsa6bfmjp8euv4kv0581svatpc6sl5m.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
