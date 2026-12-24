@@ -1,0 +1,8 @@
+README.md
+.git
+.github
+.gitignore
+.DS_Store
+node_modules
+*.log
+platform/
