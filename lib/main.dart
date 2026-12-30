@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ║  ضع مفتاح Agora App ID هنا (من Agora Console -> Project Mgmt)    ║
 // ║  ملاحظة: اختر Testing Mode (APP ID فقط) بدون Token مؤقتاً        ║
 // ╚══════════════════════════════════════════════════════════════════╝
-const String agoraAppId = 'YOUR_AGORA_APP_ID';
+const String agoraAppId = '5c90daf6cf7d4a51aa5501fc89cdb148';
 
 void main() {
   runApp(const SyriaApp());
