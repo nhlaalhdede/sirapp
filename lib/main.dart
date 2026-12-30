@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,8 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 // ╚══════════════════════════════════════════════════════════════════╝
 const String agoraAppId = '5c90daf6cf7d4a51aa5501fc89cdb148';
 
+// ╔══════════════════════════════════════════════════════════════════╗
+// ║  ضع Web Client ID الخاص بـ Google / Firebase هنا (OAuth 2.0)     ║
+// ║  من Firebase Console -> Authentication -> Google -> Web SDK      ║
+// ╚══════════════════════════════════════════════════════════════════╝
+const String googleServerClientId = '959719514352-ebsa6bfmjp8euv4kv0581svatpc6sl5m.apps.googleusercontent.com';
+
 void main() {
-  runApp(const SyriaApp());
+  runApp(const SirApp());
 }
 
 enum AppThemeType { gold, green, dark }
@@ -43,14 +50,14 @@ class SoundHelper {
   }
 }
 
-class SyriaApp extends StatefulWidget {
-  const SyriaApp({super.key});
+class SirApp extends StatefulWidget {
+  const SirApp({super.key});
 
   @override
-  State<SyriaApp> createState() => _SyriaAppState();
+  State<SirApp> createState() => _SirAppState();
 }
 
-class _SyriaAppState extends State<SyriaApp> {
+class _SirAppState extends State<SirApp> {
   AppThemeType _theme = AppThemeType.gold;
   bool _hideOnline = false;
   bool _hideBlueTicks = false;
@@ -63,6 +70,20 @@ class _SyriaAppState extends State<SyriaApp> {
   void initState() {
     super.initState();
     _loadPrefs();
+    _initGoogleSignIn();
+  }
+
+  Future<void> _initGoogleSignIn() async {
+    if (googleServerClientId == 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com') {
+      return;
+    }
+    try {
+      await GoogleSignIn.instance.initialize(
+        serverClientId: googleServerClientId,
+      );
+    } catch (e) {
+      debugPrint('GoogleSignIn init error: $e');
+    }
   }
 
   Future<void> _loadPrefs() async {
