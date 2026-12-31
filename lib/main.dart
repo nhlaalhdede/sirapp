@@ -142,7 +142,7 @@ class _SirAppState extends State<SirApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'sirapp',
+      title: 'SirApp',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(),
       builder: (context, child) => Directionality(
@@ -305,7 +305,7 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
             child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
           ),
         ),
-        title: const Text('sirapp', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('SirApp', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             icon: Icon(_dnd ? Icons.airplanemode_active : Icons.wifi),
@@ -468,7 +468,7 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() {
           _msgs.add({
             'me': false,
-            'text': 'تم استلام رسالتك عبر sirapp.',
+            'text': 'تم استلام رسالتك عبر SirApp.',
             'deleted': false,
           });
         });
@@ -661,7 +661,7 @@ class PlusSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('إعدادات sirapp')),
+      appBar: AppBar(title: const Text('إعدادات SirApp')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
