@@ -17,7 +17,7 @@ const String agoraAppId = '5c90daf6cf7d4a51aa5501fc89cdb148';
 // ║  ضع Web Client ID الخاص بـ Google / Firebase هنا (OAuth 2.0)     ║
 // ║  من Firebase Console -> Authentication -> Google -> Web SDK      ║
 // ╚══════════════════════════════════════════════════════════════════╝
-const String googleServerClientId = 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
+const String googleServerClientId = '959719514352-ebsa6bfmjp8euv4kv0581svatpc6sl5m.apps.googleusercontent.com';
 
 void main() {
   runApp(const SirApp());
