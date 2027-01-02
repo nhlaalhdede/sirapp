@@ -28,9 +28,17 @@ jobs:
         run: |
           cp pubspec.yaml pubspec.yaml.bak
           cp lib/main.dart main.dart.bak
-          flutter create --org com.sirapp --project-name sirapp .
+          cp google-services.json google-services.json.bak
+          flutter create --org com.sirapp --project-name app .
+          mkdir -p android/app
+          cp google-services.json.bak android/app/google-services.json
           mv pubspec.yaml.bak pubspec.yaml
           mv main.dart.bak lib/main.dart
+          sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services")' android/app/build.gradle.kts
+          sed -i '/id "com.android.application"/a\    id "com.google.gms.google-services"' android/app/build.gradle || true
+          sed -i '/id("com.android.application")/a\    id("com.google.gms.google-services") version "4.4.2" apply false' android/settings.gradle.kts 2>/dev/null || true
+          sed -i '/id "com.android.application"/a\    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle 2>/dev/null || true
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle.kts
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle || true
           sed -i 's/android:label="sirapp"/android:label="SirApp"/' android/app/src/main/AndroidManifest.xml

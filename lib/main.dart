@@ -236,6 +236,12 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
     _tabs = TabController(length: 4, vsync: this);
   }
 
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
   void _openChat(String id, String name) {
     if (widget.lockedChats.contains(id)) {
       final ctrl = TextEditingController();
@@ -250,10 +256,17 @@ class _GoldHomeScreenState extends State<GoldHomeScreen>
             decoration: const InputDecoration(hintText: 'الرمز السري (1234)'),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+            TextButton(
+              onPressed: () {
+                ctrl.dispose();
+                Navigator.pop(context);
+              },
+              child: const Text('إلغاء'),
+            ),
             ElevatedButton(
               onPressed: () {
                 if (ctrl.text == '1234') {
+                  ctrl.dispose();
                   Navigator.pop(context);
                   _pushChat(id, name);
                 }
@@ -452,6 +465,12 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _ctrl = TextEditingController();
   final List<Map<String, dynamic>> _msgs = [];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _send({String? imagePath}) async {
     final text = _ctrl.text.trim();

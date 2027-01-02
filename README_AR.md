@@ -5,7 +5,7 @@
 ## المحتويات المرفقة
 - `lib/main.dart`: التطبيق الكامل باسم **SirApp** مع مفتاح Agora (`agoraAppId`) ومعرّف Google Web Client ID (`googleServerClientId`) وتهيئة `GoogleSignIn.instance.initialize`.
 - `pubspec.yaml`: المكتبات (Agora، `google_sign_in`، الصوتيات والرنات، اختيار الصور، أيقونة التطبيق).
-- `.github/workflows/build_apk.yml`: ملف البناء التلقائي لملف `app-release.apk`.
+- `.github/workflows/build_apk.yaml`: ملف البناء التلقائي لملف `app-release.apk`.
 - `assets/images/logo.png`: شعار sirapp (يُطبق تلقائياً كأيقونة للتطبيق).
 - `assets/images/wallpaper.jpg`: خلفية الدردشة.
 - `assets/sounds/ringtone.wav`: رنة المكالمات.
